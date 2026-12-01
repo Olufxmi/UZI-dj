@@ -152,7 +152,7 @@ li .b{display:flex;gap:4px}li .b button{min-height:36px;min-width:36px;padding:0
 <div id="msg" hidden role="status"></div>
 <script>
 {
-function analyzeBuffer(buf){
+function analyzeBuffer(buf,hint){
   const sr=buf.sampleRate,n=buf.length,nc=buf.numberOfChannels;
   const L=buf.getChannelData(0),R=nc>1?buf.getChannelData(1):L;
   const FPS=200,hop=sr/FPS,nf=Math.floor(n/hop);
@@ -207,13 +207,18 @@ function analyzeBuffer(buf){
     for(let b=0;b<B;b++){const v=h[b]+0.5*(h[(b+1)%B]+h[(b+B-1)%B]);if(v>best){best=v;bb=b}}
     return{score:best,bin:bb,P,mean:tot/B};
   };
-  let best=null,bb=b0;
-  for(let bpm=b0-2.5;bpm<=b0+2.5;bpm+=0.02){const r=fold(bpm);if(!best||r.score>best.score){best=r;bb=bpm}}
-  for(let bpm=bb-0.03;bpm<=bb+0.03;bpm+=0.005){const r=fold(bpm);if(r.score>best.score){best=r;bb=bpm}}
+  const search=(c,w)=>{let be=null,bt=c;
+    for(let bpm=c-w;bpm<=c+w;bpm+=0.02){const r=fold(bpm);if(!be||r.score>be.score){be=r;bt=bpm}}
+    for(let bpm=bt-0.03;bpm<=bt+0.03;bpm+=0.005){const r=fold(bpm);if(r.score>be.score){be=r;bt=bpm}}
+    return[be,bt]};
+  let [best,bb]=search(b0,2.5);
+  if(hint>0){let hb=hint;while(hb<80)hb*=2;while(hb>=180)hb/=2;
+    if(Math.abs(hb-bb)>1){const [hr,ht]=search(hb,1.2);if(hr.score>=best.score*0.8){best=hr;bb=ht}}}
   const period=60/bb,ph=(best.bin+0.5)/B*best.P/FPS;
   const k=Math.max(0,Math.ceil((res.start-0.1-ph)/period));
   res.bpm=bb;res.period=period;res.firstBeat=ph+k*period;
   res.conf=best.mean>0?best.score/(2*best.mean):0;
+  if(hint>0){let hb=hint;while(hb<80)hb*=2;while(hb>=180)hb/=2;if(Math.abs(hb-bb)/bb<0.015)res.conf*=1.4}
   return res;
 }
 
@@ -221,7 +226,7 @@ const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC();
 const bus=ctx.createDynamicsCompressor();bus.threshold.value=-6;bus.knee.value=6;bus.ratio.value=8;bus.attack.value=0.003;bus.release.value=0.2;
 const an=ctx.createAnalyser();an.fftSize=128;bus.connect(an);an.connect(ctx.destination);
 const S={tracks:[],cur:null,trans:null,ptr:0,on:false,starting:false,opts:{bars:16,range:0.08,glide:true,repeat:false}};
-const CONF=4;let uid=0;
+const CONF=1.8;let uid=0;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=s=>{s=Math.max(0,Math.round(s));return (s/60|0)+':'+String(s%60).padStart(2,'0')};
@@ -279,7 +284,7 @@ async function analyzeAll(){
     try{
       if(!t.blob){t.status='dl';t.pct=0;renderQ();try{t.blob=await download(t)}catch(e){t.status='error';t.err='couldn’t download';toast(`Couldn't download “${t.name}” from Audius. Try another song.`);renderQ();continue}}
       t.status='busy';renderQ();
-      const b=await decode(t);await new Promise(r=>setTimeout(r,30));t.a=analyzeBuffer(b);t.status='ready';if(needed(t))t.buf=b}
+      const b=await decode(t);await new Promise(r=>setTimeout(r,30));t.a=analyzeBuffer(b,t.aud&&t.aud.bpm);t.status='ready';if(needed(t))t.buf=b}
     catch(e){t.status='error';t.err='can’t play this file';toast(`Couldn't read “${t.name}”. It may not be audio your browser can play.`)}
     renderQ();
   }
